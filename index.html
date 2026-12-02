@@ -134,6 +134,39 @@
     background: var(--brass); color: var(--lacquer); border: 0; border-radius: 30px;
   }
   .hint { font-size: .75rem; color: var(--muted); }
+
+  /* Chế độ học: nốt màu rơi xuống */
+  .stage {
+    flex: 1.15; min-height: 120px; position: relative; overflow: hidden;
+    border-radius: 10px; background: #0b0a0d;
+    box-shadow: inset 0 0 0 1px #2a252b;
+  }
+  .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .stage-info {
+    position: absolute; top: 8px; left: 12px; right: 12px; z-index: 2;
+    display: flex; justify-content: space-between; gap: 8px;
+    font-size: .8rem; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none;
+  }
+  .stage-info b { color: var(--ink); font-weight: 600; }
+  .done {
+    position: absolute; inset: 0; z-index: 3;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: rgba(11,10,13,.82); text-align: center; padding: 16px;
+  }
+  .done h2 { margin: 0; font-family: var(--font-display); font-weight: 600; color: var(--brass); font-size: 1.6rem; }
+  .done p { margin: 0; color: var(--ink); }
+  .done .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  .done button.primary { background: var(--brass); color: var(--lacquer); border: 0; font-weight: 600; }
+  .white.target {
+    background: linear-gradient(180deg, var(--ivory) 35%, var(--hint) 100%);
+    box-shadow: inset 0 0 0 3px var(--hint), 0 2px 0 rgba(0,0,0,.4);
+  }
+  .black.target {
+    background: linear-gradient(180deg, var(--ebony) 25%, var(--hint) 100%);
+    box-shadow: inset 0 0 0 2px var(--hint), 2px 3px 4px rgba(0,0,0,.45);
+  }
+  .white.wrong, .black.wrong { box-shadow: inset 0 0 0 4px #e0524a !important; }
+  .learning .hint { display: none; }
   @media (max-width: 700px) { .brand small, .hint { display: none; } }
   @media (prefers-reduced-motion: reduce) { .white, .black { transition: none; } }
 </style>
@@ -142,6 +175,18 @@
 <div class="app">
   <div class="bar">
     <div class="brand">Piano <small>chạm để chơi</small></div>
+
+    <div class="group">
+      <label class="label" for="song">Bài tập</label>
+      <select id="song">
+        <option value="" selected>Chơi tự do</option>
+        <option value="twinkle">Twinkle Twinkle Little Star</option>
+        <option value="birthday">Happy Birthday</option>
+        <option value="ode">Ode to Joy</option>
+        <option value="jingle">Jingle Bells</option>
+      </select>
+      <button id="restart" hidden>Chơi lại</button>
+    </div>
 
     <div class="group">
       <span class="label">Quãng tám</span>
@@ -173,6 +218,19 @@
     <div class="group">
       <label class="label" for="vol">Âm lượng</label>
       <input type="range" id="vol" min="0" max="100" value="75">
+    </div>
+  </div>
+
+  <div class="stage" id="stage" hidden>
+    <canvas id="fall"></canvas>
+    <div class="stage-info"><span id="songName"></span><span id="progress"></span></div>
+    <div class="done" id="done" hidden>
+      <h2>Hoàn thành!</h2>
+      <p id="doneText"></p>
+      <div class="row">
+        <button class="primary" id="again">Chơi lại</button>
+        <button id="freePlay">Chơi tự do</button>
+      </div>
     </div>
   </div>
 
@@ -345,6 +403,7 @@
     held.add(m);
     const el = keyEls.get(m); if (el) el.classList.add("down");
     noteOn(m);
+    lessonPress(m);
   }
   function release(m) {
     held.delete(m);
@@ -423,6 +482,200 @@
   // Màn hình hẹp (iPad dọc / điện thoại): bớt phím
   if (window.innerWidth < 700) { state.span = 1; document.getElementById("range").value = "1"; }
   document.addEventListener("visibilitychange", () => { if (!document.hidden && ctx) ctx.resume(); });
+
+  // ---------- Chế độ học: nốt màu rơi, chờ người chơi bấm đúng ----------
+  // Mỗi nốt: "Tên+quãng:số phách" (mặc định 1 phách). Ví dụ "G4:2", "Bb4:.75".
+  const SONGS = {
+    twinkle: { name: "Twinkle Twinkle Little Star", tempo: 90, seq:
+      "C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2 G4 G4 F4 F4 E4 E4 D4:2 G4 G4 F4 F4 E4 E4 D4:2 C4 C4 G4 G4 A4 A4 G4:2 F4 F4 E4 E4 D4 D4 C4:2" },
+    birthday: { name: "Happy Birthday", tempo: 90, seq:
+      "C4:.75 C4:.25 D4 C4 F4 E4:2 C4:.75 C4:.25 D4 C4 G4 F4:2 C4:.75 C4:.25 C5 A4 F4 E4 D4:2 Bb4:.75 Bb4:.25 A4 F4 G4 F4:3" },
+    ode: { name: "Ode to Joy", tempo: 100, seq:
+      "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:1.5 D4:.5 D4:2 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:1.5 C4:.5 C4:2" },
+    jingle: { name: "Jingle Bells", tempo: 110, seq:
+      "E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 E4 D4 D4 E4 D4:2 G4:2 " +
+      "E4 E4 E4:2 E4 E4 E4:2 E4 G4 C4:1.5 D4:.5 E4:4 F4 F4 F4:1.5 F4:.5 F4 E4 E4 E4:.5 E4:.5 G4 G4 F4 D4 C4:4" }
+  };
+  const PC = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
+  function parseSeq(seq) {
+    let t = 0;
+    return seq.trim().split(/\s+/).map(tok => {
+      const [n, d] = tok.split(":");
+      const mm = n.match(/^([A-G])([#b]?)(\d)$/);
+      const m = 12 * (+mm[3] + 1) + PC[mm[1]] + (mm[2] === "#" ? 1 : mm[2] === "b" ? -1 : 0);
+      const dur = d ? parseFloat(d) : 1;
+      const note = { m, t, d: dur, hit: false, hitAt: 0 };
+      t += dur;
+      return note;
+    });
+  }
+  // Màu cầu vồng theo nốt: Đô đỏ → Si tím
+  const HUES = [0, 15, 30, 45, 55, 120, 150, 190, 210, 235, 255, 280];
+  const color = (m, l = 58) => `hsl(${HUES[m % 12]} 78% ${l}%)`;
+
+  const stageEl = document.getElementById("stage");
+  const canvas = document.getElementById("fall");
+  const g2 = canvas.getContext("2d");
+  const doneEl = document.getElementById("done");
+  const songSel = document.getElementById("song");
+  const restartBtn = document.getElementById("restart");
+  const appEl = document.querySelector(".app");
+  let L = null, raf = 0, lastTs = 0, targetEl = null;
+  const BEATS_VISIBLE = 5, LEAD_IN = 4, EARLY_OK = 1.25;
+
+  function startSong(id) {
+    cancelAnimationFrame(raf); raf = 0;
+    setTarget(null);
+    if (!id || !SONGS[id]) {
+      L = null; stageEl.hidden = true; restartBtn.hidden = true;
+      appEl.classList.remove("learning"); songSel.value = "";
+      return;
+    }
+    const song = SONGS[id];
+    const notes = parseSeq(song.seq);
+    // Đưa bàn phím về đúng tầm của bài
+    const lo = Math.min(...notes.map(n => n.m)), hi = Math.max(...notes.map(n => n.m));
+    state.octave = Math.floor(lo / 12) - 1;
+    const need = Math.ceil((hi - 12 * (state.octave + 1)) / 12) || 1;
+    if (state.span < need) { state.span = need; document.getElementById("range").value = String(need); }
+    build();
+    L = { id, song, notes, idx: 0, pos: -LEAD_IN, wrong: 0, done: false };
+    songSel.value = id;
+    stageEl.hidden = false; doneEl.hidden = true; restartBtn.hidden = false;
+    appEl.classList.add("learning");
+    document.getElementById("songName").textContent = song.name;
+    hideStart(); initAudio();
+    setTarget(notes[0].m);
+    lastTs = 0; raf = requestAnimationFrame(loop);
+  }
+
+  function setTarget(m) {
+    if (targetEl) { targetEl.classList.remove("target"); targetEl.style.removeProperty("--hint"); }
+    targetEl = m == null ? null : keyEls.get(m) || null;
+    if (targetEl) { targetEl.classList.add("target"); targetEl.style.setProperty("--hint", color(m)); }
+  }
+
+  function lessonPress(m) {
+    if (!L || L.done) return;
+    const next = L.notes[L.idx];
+    if (m === next.m) {
+      if (next.t - L.pos > EARLY_OK) return;           // bấm quá sớm: bỏ qua, không tính sai
+      next.hit = true; next.hitAt = performance.now();
+      L.idx++;
+      if (L.idx >= L.notes.length) { finish(); return; }
+      setTarget(L.notes[L.idx].m);
+    } else {
+      L.wrong++;
+      const el = keyEls.get(m);
+      if (el) { el.classList.add("wrong"); setTimeout(() => el.classList.remove("wrong"), 250); }
+    }
+  }
+
+  function finish() {
+    L.done = true; setTarget(null);
+    const n = L.notes.length, acc = Math.round(100 * n / (n + L.wrong));
+    document.getElementById("doneText").textContent =
+      `${n} nốt · bấm sai ${L.wrong} lần · chính xác ${acc}%`;
+    setTimeout(() => { if (L && L.done) doneEl.hidden = false; }, 600);
+  }
+
+  function roundRect(x, y, w, h, r) {
+    r = Math.min(r, w / 2, h / 2);
+    g2.beginPath();
+    g2.moveTo(x + r, y); g2.arcTo(x + w, y, x + w, y + h, r); g2.arcTo(x + w, y + h, x, y + h, r);
+    g2.arcTo(x, y + h, x, y, r); g2.arcTo(x, y, x + w, y, r); g2.closePath();
+  }
+
+  function loop(ts) {
+    if (!L) return;
+    const dt = lastTs ? Math.min(0.1, (ts - lastTs) / 1000) : 0;
+    lastTs = ts;
+    if (!L.done) {
+      const next = L.notes[L.idx];
+      let p = L.pos + dt * L.song.tempo / 60;
+      if (next && p > next.t) p = next.t;             // dừng lại chờ người chơi
+      L.pos = p;
+    } else {
+      L.pos += dt * L.song.tempo / 60;
+    }
+    draw();
+    raf = requestAnimationFrame(loop);
+  }
+
+  function draw() {
+    const dpr = window.devicePixelRatio || 1;
+    const cw = canvas.clientWidth, ch = canvas.clientHeight;
+    if (canvas.width !== Math.round(cw * dpr) || canvas.height !== Math.round(ch * dpr)) {
+      canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
+    }
+    g2.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g2.clearRect(0, 0, cw, ch);
+    const cr = canvas.getBoundingClientRect();
+    const hitY = ch - 6, ppb = (ch - 30) / BEATS_VISIBLE;
+
+    // Đường dọc theo ranh giới phím trắng
+    g2.fillStyle = "rgba(255,255,255,.04)";
+    keyEls.forEach((el, m) => {
+      if (IS_BLACK[m % 12]) return;
+      const r = el.getBoundingClientRect();
+      g2.fillRect(r.left - cr.left - 1, 0, 1, hitY);
+    });
+
+    // Vạch chờ
+    const waiting = L && !L.done && L.notes[L.idx] && L.pos >= L.notes[L.idx].t - 0.001;
+    g2.fillStyle = waiting ? "#e9c77b" : "rgba(201,164,92,.55)";
+    g2.fillRect(0, hitY, cw, 3);
+
+    const now = performance.now();
+    g2.textAlign = "center"; g2.textBaseline = "middle";
+    g2.font = "600 12px Inter, system-ui, sans-serif";
+    const names = state.names === "en" ? NAMES_EN : NAMES_VI;
+    let offRange = false;
+
+    L.notes.forEach((n, i) => {
+      const ahead = n.t - L.pos;
+      if (ahead > BEATS_VISIBLE + 1) return;
+      let alpha = 1;
+      if (n.hit) { alpha = 1 - (now - n.hitAt) / 350; if (alpha <= 0) return; }
+      const el = keyEls.get(n.m);
+      if (!el) { if (!n.hit) offRange = true; return; }
+      const r = el.getBoundingClientRect();
+      const x = r.left - cr.left + 2, w = r.width - 4;
+      const bottom = hitY - ahead * ppb - 2;
+      const h = Math.max(n.d * ppb - 4, 18);
+      const top = bottom - h;
+      if (top > ch) return;
+      const current = i === L.idx && !L.done;
+      g2.globalAlpha = alpha;
+      if (n.hit) { g2.shadowColor = color(n.m, 70); g2.shadowBlur = 24; }
+      else if (current) { g2.shadowColor = color(n.m, 65); g2.shadowBlur = 14; }
+      g2.fillStyle = color(n.m, n.hit ? 72 : current ? 60 : 48);
+      roundRect(x, top, w, h, 6); g2.fill();
+      g2.shadowBlur = 0;
+      if (current) { g2.strokeStyle = "rgba(255,255,255,.9)"; g2.lineWidth = 2; roundRect(x, top, w, h, 6); g2.stroke(); }
+      if (h >= 18 && w >= 18) {
+        g2.fillStyle = "rgba(15,12,16,.85)";
+        g2.fillText(state.names === "none" ? "" : names[n.m % 12], x + w / 2, bottom - Math.min(h, 28) / 2);
+      }
+      g2.globalAlpha = 1;
+    });
+
+    document.getElementById("progress").innerHTML = offRange
+      ? "Nốt nằm ngoài bàn phím, bấm − / + để đổi quãng"
+      : `<b>${L.idx}</b> / ${L.notes.length} nốt${waiting ? " · bấm phím đang sáng" : ""}`;
+  }
+
+  songSel.onchange = e => startSong(e.target.value);
+  restartBtn.onclick = () => startSong(L && L.id);
+  document.getElementById("again").onclick = () => startSong(L && L.id);
+  document.getElementById("freePlay").onclick = () => startSong("");
+
+  // Khi đổi quãng / số phím / tên nốt thì gắn lại phím gợi ý
+  const rebuild = build;
+  build = function () {
+    rebuild();
+    if (L && !L.done) { targetEl = null; setTarget(L.notes[L.idx].m); }
+  };
 
   build();
 })();
