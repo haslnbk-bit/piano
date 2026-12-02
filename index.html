@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Piano">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#121014">
+<meta name="description" content="Đàn piano cảm ứng đa điểm, chơi trên điện thoại và máy tính bảng.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<!--ARTIFACT-START-->
+<title>Đàn Piano Cảm Ứng</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600&family=Inter:wght@400;500;600&display=swap">
+<style>
+  /* Layout: một màn hình — thanh điều khiển gỗ phía trên, bàn phím lấp đầy phần còn lại */
+  :root {
+    --lacquer: #121014;
+    --lacquer-2: #1d1a20;
+    --felt: #7a1f2b;
+    --brass: #c9a45c;
+    --ink: #ece6da;
+    --muted: #9d958a;
+    --ivory: #f7f3ea;
+    --ivory-down: #e3d9c4;
+    --ebony: #1a1718;
+    --ebony-down: #3a3236;
+    --glow: #e9c77b;
+    --font-display: "Fraunces", Georgia, "Times New Roman", serif;
+    --font-ui: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+    color-scheme: dark;
+  }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--lacquer);
+    color: var(--ink);
+    font-family: var(--font-ui);
+    overflow: hidden;
+    overscroll-behavior: none;
+    -webkit-user-select: none; user-select: none;
+    -webkit-touch-callout: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .app {
+    height: 100%;
+    display: flex; flex-direction: column;
+    box-sizing: border-box;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 10px 14px;
+    gap: 12px;
+    background: linear-gradient(180deg, var(--lacquer-2), var(--lacquer) 40%);
+  }
+  .bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px;
+  }
+  .brand {
+    font-family: var(--font-display); font-weight: 600;
+    font-size: 1.35rem; letter-spacing: .01em; color: var(--brass);
+    margin-right: auto; white-space: nowrap;
+  }
+  .brand small {
+    font-family: var(--font-ui); font-weight: 500; font-size: .72rem;
+    color: var(--muted); letter-spacing: .08em; text-transform: uppercase; margin-left: 8px;
+  }
+  .group { display: flex; align-items: center; gap: 6px; }
+  .label { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  button, select {
+    font: inherit; font-size: .9rem; color: var(--ink);
+    background: var(--lacquer-2); border: 1px solid #3a333a;
+    border-radius: 8px; min-height: 40px; padding: 0 12px; cursor: pointer;
+  }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; }
+  button.sq { width: 40px; padding: 0; font-size: 1.1rem; }
+  button[aria-pressed="true"] { background: var(--felt); border-color: var(--felt); color: var(--ivory); }
+  .oct { min-width: 3.2em; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+  input[type=range] { width: 100px; accent-color: var(--brass); }
+
+  .case {
+    flex: 1; min-height: 140px; position: relative;
+    border-radius: 10px;
+    background: var(--ebony);
+    padding: 14px 8px 8px;
+    box-shadow: inset 0 3px 0 var(--felt), 0 8px 30px rgba(0,0,0,.5);
+  }
+  .keys {
+    position: relative; height: 100%; display: flex;
+    touch-action: none;
+  }
+  .white {
+    flex: 1; position: relative; margin: 0 1px;
+    background: linear-gradient(180deg, #fffdf7 0%, var(--ivory) 70%, #e9e2d3 100%);
+    border-radius: 0 0 7px 7px;
+    box-shadow: inset 0 -6px 0 #d8cfbd, 0 2px 0 rgba(0,0,0,.4);
+    display: flex; align-items: flex-end; justify-content: center;
+    transition: background .06s;
+  }
+  .white.down {
+    background: linear-gradient(180deg, var(--ivory-down) 0%, #efe4cc 100%);
+    box-shadow: inset 0 -2px 0 #c9bea8, inset 0 0 0 2px var(--glow);
+  }
+  .black {
+    position: absolute; top: 0; height: 62%; z-index: 2;
+    background: linear-gradient(180deg, #2b2629 0%, var(--ebony) 85%, #000 100%);
+    border-radius: 0 0 5px 5px;
+    box-shadow: inset 0 -5px 0 #000, 2px 3px 4px rgba(0,0,0,.45);
+    display: flex; align-items: flex-end; justify-content: center;
+  }
+  .black.down {
+    background: linear-gradient(180deg, var(--ebony-down), #241f22);
+    box-shadow: inset 0 -2px 0 #000, inset 0 0 0 2px var(--glow);
+  }
+  .name {
+    pointer-events: none; font-size: clamp(.6rem, 1.4vw, .85rem); font-weight: 600;
+    padding-bottom: 14px; color: #8a7f6c; text-align: center; line-height: 1.15;
+  }
+  .name .oc { display: block; font-weight: 400; font-size: .8em; opacity: .7; }
+  .white.c .name { color: var(--felt); }
+  .black .name { color: #b3a893; padding-bottom: 10px; font-size: clamp(.5rem, 1.1vw, .7rem); }
+  .hide-names .name { display: none; }
+
+  .start {
+    position: absolute; inset: 0; z-index: 5;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(18,16,20,.72); border-radius: 10px;
+  }
+  .start button {
+    font-family: var(--font-display); font-size: 1.3rem; min-height: 60px; padding: 0 28px;
+    background: var(--brass); color: var(--lacquer); border: 0; border-radius: 30px;
+  }
+  .hint { font-size: .75rem; color: var(--muted); }
+  @media (max-width: 700px) { .brand small, .hint { display: none; } }
+  @media (prefers-reduced-motion: reduce) { .white, .black { transition: none; } }
+</style>
+</head><body><!--LOCAL-ONLY-->
+
+<div class="app">
+  <div class="bar">
+    <div class="brand">Piano <small>chạm để chơi</small></div>
+
+    <div class="group">
+      <span class="label">Quãng tám</span>
+      <button class="sq" id="octDown" aria-label="Hạ một quãng tám">−</button>
+      <span class="oct" id="octLabel">C3</span>
+      <button class="sq" id="octUp" aria-label="Nâng một quãng tám">+</button>
+    </div>
+
+    <div class="group">
+      <label class="label" for="range">Số phím</label>
+      <select id="range">
+        <option value="1">1 quãng</option>
+        <option value="2" selected>2 quãng</option>
+        <option value="3">3 quãng</option>
+      </select>
+    </div>
+
+    <div class="group">
+      <label class="label" for="names">Tên nốt</label>
+      <select id="names">
+        <option value="vi" selected>Đô Rê Mi</option>
+        <option value="en">C D E</option>
+        <option value="none">Ẩn</option>
+      </select>
+    </div>
+
+    <button id="sustain" aria-pressed="false">Ngân (Pedal)</button>
+
+    <div class="group">
+      <label class="label" for="vol">Âm lượng</label>
+      <input type="range" id="vol" min="0" max="100" value="75">
+    </div>
+  </div>
+
+  <div class="case">
+    <div class="keys" id="keys"></div>
+    <div class="start" id="start"><button id="startBtn">Bắt đầu chơi</button></div>
+  </div>
+  <div class="hint">Mẹo: dùng nhiều ngón cùng lúc, vuốt ngang để lướt phím. Trên máy tính: phím A W S E D F T G Y H U J K.</div>
+</div>
+
+<script>
+(() => {
+  const NAMES_EN = ["C","C♯","D","D♯","E","F","F♯","G","G♯","A","A♯","B"];
+  const NAMES_VI = ["Đô","Đô♯","Rê","Rê♯","Mi","Fa","Fa♯","Sol","Sol♯","La","La♯","Si"];
+  const IS_BLACK = [0,1,0,1,0,0,1,0,1,0,1,0];
+
+  const keysEl = document.getElementById("keys");
+  const state = { octave: 3, span: 2, names: "vi", sustain: false };
+
+  // ---------- Âm thanh ----------
+  let ctx, master, comp, reverb, wet, dry;
+  const voices = new Map();        // midi -> voice
+  const held = new Set();          // phím đang được bấm
+  let noiseBuf;
+
+  function initAudio() {
+    if (ctx) { if (ctx.state !== "running") ctx.resume(); return; }
+    try { if (navigator.audioSession) navigator.audioSession.type = "playback"; } catch (e) {}
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
+    comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+    master = ctx.createGain(); master.gain.value = volume();
+    dry = ctx.createGain(); dry.gain.value = 1;
+    wet = ctx.createGain(); wet.gain.value = 0.22;
+    reverb = ctx.createConvolver(); reverb.buffer = makeImpulse(2.2);
+    dry.connect(comp); wet.connect(reverb); reverb.connect(comp);
+    comp.connect(master); master.connect(ctx.destination);
+
+    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.05, ctx.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length);
+
+    // Mở khoá âm thanh trên iOS bằng một buffer im lặng
+    const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0);
+    if (ctx.state !== "running") ctx.resume();
+  }
+
+  function makeImpulse(sec) {
+    const len = Math.floor(ctx.sampleRate * sec);
+    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
+    for (let c = 0; c < 2; c++) {
+      const ch = buf.getChannelData(c);
+      for (let i = 0; i < len; i++) ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+    }
+    return buf;
+  }
+
+  function volume() { return (document.getElementById("vol").value / 100) * 0.9; }
+
+  const PARTIALS = [[1, 1], [2, 0.55], [3, 0.28], [4, 0.16], [5, 0.09], [6, 0.05], [8, 0.025]];
+
+  function noteOn(midi, vel = 0.9) {
+    if (!ctx) return;
+    if (voices.has(midi)) killVoice(voices.get(midi), 0.02);
+    if (voices.size > 40) killVoice(voices.values().next().value, 0.02);
+
+    const t = ctx.currentTime;
+    const f = 440 * Math.pow(2, (midi - 69) / 12);
+    const decay = Math.min(3.2, Math.max(0.35, 1.6 * Math.sqrt(261.6 / f)));
+
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0, t);
+    out.gain.linearRampToValueAtTime(0.32 * vel, t + 0.004);
+    out.gain.setTargetAtTime(0.12 * vel, t + 0.004, 0.08);
+    out.gain.setTargetAtTime(0.0001, t + 0.1, decay);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.Q.value = 0.6;
+    lp.frequency.setValueAtTime(Math.min(16000, f * 14 + 1500), t);
+    lp.frequency.setTargetAtTime(Math.min(9000, f * 3 + 600), t + 0.01, 0.5);
+
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    if (pan) pan.pan.value = Math.max(-0.6, Math.min(0.6, (midi - 60) / 40));
+
+    const oscs = [];
+    const bright = f > 1000 ? 0.4 : 1;
+    PARTIALS.forEach(([h, a], i) => {
+      const hf = f * h * (1 + 0.0004 * h * h);          // độ lệch nhẹ như dây đàn thật
+      if (hf > 18000) return;
+      const o = ctx.createOscillator();
+      o.type = "sine"; o.frequency.value = hf;
+      o.detune.value = (i % 2 ? 1 : -1) * 2;
+      const g = ctx.createGain();
+      const amp = a * (i ? bright : 1);
+      g.gain.setValueAtTime(amp, t);
+      g.gain.setTargetAtTime(amp * 0.3, t + 0.01, decay / (1 + h * 0.6));
+      o.connect(g); g.connect(lp); o.start(t); oscs.push(o);
+    });
+
+    // tiếng búa gõ
+    const n = ctx.createBufferSource(); n.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter(); bp.type = "bandpass"; bp.frequency.value = Math.min(6000, f * 4); bp.Q.value = 1.2;
+    const ng = ctx.createGain(); ng.gain.value = 0.12 * vel;
+    n.connect(bp); bp.connect(ng); ng.connect(out); n.start(t);
+
+    lp.connect(out);
+    const tail = pan ? (out.connect(pan), pan) : out;
+    tail.connect(dry); tail.connect(wet);
+
+    const v = { midi, out, oscs, dead: false };
+    voices.set(midi, v);
+    const life = (decay * 6 + 0.5) * 1000;
+    v.timer = setTimeout(() => killVoice(v, 0.05), life);
+  }
+
+  function killVoice(v, tau) {
+    if (!v || v.dead) return;
+    v.dead = true; clearTimeout(v.timer);
+    const t = ctx.currentTime;
+    v.out.gain.cancelScheduledValues(t);
+    v.out.gain.setValueAtTime(v.out.gain.value, t);
+    v.out.gain.setTargetAtTime(0, t, tau);
+    v.oscs.forEach(o => { try { o.stop(t + tau * 8 + 0.05); } catch (e) {} });
+    setTimeout(() => { try { v.out.disconnect(); } catch (e) {} }, (tau * 8 + 0.2) * 1000);
+    if (voices.get(v.midi) === v) voices.delete(v.midi);
+  }
+
+  function noteOff(midi) {
+    if (state.sustain) return;
+    killVoice(voices.get(midi), 0.09);
+  }
+
+  // ---------- Bàn phím ----------
+  const keyEls = new Map();
+
+  function build() {
+    keysEl.innerHTML = ""; keyEls.clear();
+    const start = 12 * (state.octave + 1);           // C của quãng đã chọn
+    const end = start + 12 * state.span;             // kèm thêm nốt C cuối
+    const whites = [];
+    for (let m = start; m <= end; m++) if (!IS_BLACK[m % 12]) whites.push(m);
+    const ww = 100 / whites.length;
+
+    whites.forEach(m => keysEl.appendChild(makeKey(m, "white")));
+    let wi = 0;
+    for (let m = start; m <= end; m++) {
+      if (!IS_BLACK[m % 12]) { wi++; continue; }
+      const k = makeKey(m, "black");
+      const bw = ww * 0.6;
+      k.style.width = bw + "%";
+      k.style.left = (wi * ww - bw / 2) + "%";
+      keysEl.appendChild(k);
+    }
+    document.getElementById("octLabel").textContent = "C" + state.octave;
+    keysEl.classList.toggle("hide-names", state.names === "none");
+  }
+
+  function makeKey(m, cls) {
+    const el = document.createElement("div");
+    const pc = m % 12, oct = Math.floor(m / 12) - 1;
+    el.className = cls + (pc === 0 ? " c" : "");
+    el.dataset.midi = m;
+    const names = state.names === "en" ? NAMES_EN : NAMES_VI;
+    el.innerHTML = `<span class="name">${names[pc]}${pc === 0 ? `<span class="oc">${oct}</span>` : ""}</span>`;
+    keyEls.set(m, el);
+    return el;
+  }
+
+  function press(m) {
+    held.add(m);
+    const el = keyEls.get(m); if (el) el.classList.add("down");
+    noteOn(m);
+  }
+  function release(m) {
+    held.delete(m);
+    const el = keyEls.get(m); if (el) el.classList.remove("down");
+    noteOff(m);
+  }
+
+  // Cảm ứng đa điểm + vuốt lướt phím
+  const pointers = new Map(); // pointerId -> midi
+  function midiAt(x, y) {
+    const el = document.elementFromPoint(x, y);
+    const k = el && el.closest && el.closest("[data-midi]");
+    return k && keysEl.contains(k) ? +k.dataset.midi : null;
+  }
+  keysEl.addEventListener("pointerdown", e => {
+    e.preventDefault(); initAudio();
+    const m = midiAt(e.clientX, e.clientY);
+    pointers.set(e.pointerId, m);
+    if (m != null) press(m);
+  });
+  window.addEventListener("pointermove", e => {
+    if (!pointers.has(e.pointerId)) return;
+    const m = midiAt(e.clientX, e.clientY), prev = pointers.get(e.pointerId);
+    if (m === prev) return;
+    if (prev != null && countPointersOn(prev) === 1) release(prev);
+    pointers.set(e.pointerId, m);
+    if (m != null) press(m);
+  });
+  function endPointer(e) {
+    if (!pointers.has(e.pointerId)) return;
+    const m = pointers.get(e.pointerId);
+    pointers.delete(e.pointerId);
+    if (m != null && countPointersOn(m) === 0) release(m);
+  }
+  function countPointersOn(m) { let n = 0; pointers.forEach(v => { if (v === m) n++; }); return n; }
+  ["pointerup", "pointercancel"].forEach(t => window.addEventListener(t, endPointer));
+  ["touchstart", "touchmove", "gesturestart", "contextmenu"].forEach(t =>
+    keysEl.addEventListener(t, e => e.preventDefault(), { passive: false }));
+
+  // Bàn phím máy tính
+  const KB = { a:0, w:1, s:2, e:3, d:4, f:5, t:6, g:7, y:8, h:9, u:10, j:11, k:12, o:13, l:14, p:15 };
+  window.addEventListener("keydown", e => {
+    if (e.repeat || e.target.tagName === "SELECT") return;
+    if (e.key === " ") { e.preventDefault(); setSustain(true); return; }
+    const off = KB[e.key.toLowerCase()]; if (off == null) return;
+    initAudio(); hideStart(); press(12 * (state.octave + 1) + off);
+  });
+  window.addEventListener("keyup", e => {
+    if (e.key === " ") { setSustain(false); return; }
+    const off = KB[e.key.toLowerCase()]; if (off == null) return;
+    release(12 * (state.octave + 1) + off);
+  });
+
+  // ---------- Điều khiển ----------
+  function setSustain(on) {
+    state.sustain = on;
+    document.getElementById("sustain").setAttribute("aria-pressed", on);
+    if (!on && ctx) voices.forEach((v, m) => { if (!held.has(m)) killVoice(v, 0.12); });
+  }
+  document.getElementById("sustain").onclick = () => { initAudio(); setSustain(!state.sustain); };
+  document.getElementById("octDown").onclick = () => { if (state.octave > 1) { state.octave--; build(); } };
+  document.getElementById("octUp").onclick = () => { if (state.octave + state.span < 8) { state.octave++; build(); } };
+  document.getElementById("range").onchange = e => {
+    state.span = +e.target.value;
+    while (state.octave + state.span > 8) state.octave--;
+    build();
+  };
+  document.getElementById("names").onchange = e => { state.names = e.target.value; build(); };
+  document.getElementById("vol").oninput = () => { if (master) master.gain.setTargetAtTime(volume(), ctx.currentTime, 0.02); };
+
+  const startEl = document.getElementById("start");
+  function hideStart() { startEl.hidden = true; }
+  document.getElementById("startBtn").addEventListener("click", () => { initAudio(); hideStart(); });
+  startEl.addEventListener("pointerdown", () => { initAudio(); });
+
+  // Màn hình hẹp (iPad dọc / điện thoại): bớt phím
+  if (window.innerWidth < 700) { state.span = 1; document.getElementById("range").value = "1"; }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && ctx) ctx.resume(); });
+
+  build();
+})();
+</script>
+<!--ARTIFACT-END-->
+<script>
+  // Chơi được khi không có mạng + cho phép "cài" như ứng dụng
+  if ("serviceWorker" in navigator && location.protocol === "https:") {
+    navigator.serviceWorker.register("sw.js").catch(() => {});
+  }
+</script>
+</body>
+</html>
