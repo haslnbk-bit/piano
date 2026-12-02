@@ -1,6 +1,6 @@
 // Lưu đàn vào bộ nhớ máy để chơi được khi không có mạng.
 // Khi sửa index.html, tăng số phiên bản để máy người dùng tải bản mới.
-const CACHE = "piano-v2";
+const CACHE = "piano-v3";
 const FILES = [
   "./",
   "./index.html",
