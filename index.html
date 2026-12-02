@@ -168,6 +168,47 @@
   }
   .white.wrong, .black.wrong { box-shadow: inset 0 0 0 4px #e0524a !important; }
   .learning .hint { display: none; }
+
+  /* Nạp bài từ tệp MIDI */
+  .vh { position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; pointer-events: none; }
+  label.btn {
+    display: inline-flex; align-items: center; font-size: .9rem; color: var(--ink);
+    background: var(--lacquer-2); border: 1px solid #3a333a; border-radius: 8px;
+    min-height: 40px; padding: 0 12px; cursor: pointer; box-sizing: border-box;
+  }
+  label.btn:focus-within { outline: 2px solid var(--brass); outline-offset: 2px; }
+  .sheet {
+    position: fixed; inset: 0; z-index: 20;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(8,7,9,.75);
+    padding: max(16px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+             max(16px, env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  }
+  .card {
+    width: min(560px, 100%); max-height: 100%; overflow: auto; box-sizing: border-box;
+    background: var(--lacquer-2); border: 1px solid #3a333a; border-radius: 14px;
+    padding: 18px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card h2 { margin: 0; font-family: var(--font-display); font-weight: 600; color: var(--brass); font-size: 1.3rem; }
+  .card p { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.45; }
+  .card input[type=text] {
+    font: inherit; color: var(--ink); background: var(--lacquer); border: 1px solid #3a333a;
+    border-radius: 8px; min-height: 42px; padding: 0 12px; width: 100%; box-sizing: border-box;
+  }
+  .tracks { display: flex; flex-direction: column; gap: 6px; }
+  .track {
+    display: flex; align-items: center; gap: 10px; padding: 8px 10px;
+    border: 1px solid #3a333a; border-radius: 10px; cursor: pointer;
+  }
+  .track:has(input:checked) { border-color: var(--brass); background: rgba(201,164,92,.08); }
+  .track input { accent-color: var(--brass); width: 20px; height: 20px; flex: none; }
+  .track .tinfo { flex: 1; min-width: 0; }
+  .track .tname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .track .tmeta { font-size: .78rem; color: var(--muted); }
+  .track .best { color: var(--brass); font-weight: 600; }
+  .card .row { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+  .card button.primary { background: var(--brass); color: var(--lacquer); border: 0; font-weight: 600; }
+  .err { color: #f08a80 !important; }
   @media (max-width: 700px) { .brand small, .hint { display: none; } }
   @media (prefers-reduced-motion: reduce) { .white, .black { transition: none; } }
 </style>
@@ -185,8 +226,11 @@
         <option value="birthday">Happy Birthday</option>
         <option value="ode">Ode to Joy</option>
         <option value="jingle">Jingle Bells</option>
+        <optgroup label="Bài của bạn" id="mySongs"></optgroup>
       </select>
       <button id="restart" hidden>Chơi lại</button>
+      <button id="delSong" hidden>Xóa bài</button>
+      <label class="btn" for="midiFile">+ Thêm bài (MIDI)<input type="file" id="midiFile" class="vh"></label>
     </div>
 
     <div class="group">
@@ -240,6 +284,21 @@
     <div class="start" id="start"><button id="startBtn">Bắt đầu chơi</button></div>
   </div>
   <div class="hint">Mẹo: dùng nhiều ngón cùng lúc, vuốt ngang để lướt phím. Trên máy tính: phím A W S E D F T G Y H U J K.</div>
+</div>
+
+<div class="sheet" id="importSheet" hidden role="dialog" aria-modal="true" aria-labelledby="importTitle">
+  <div class="card">
+    <h2 id="importTitle">Thêm bài từ tệp MIDI</h2>
+    <label class="label" for="songTitle">Tên bài</label>
+    <input type="text" id="songTitle" maxlength="80">
+    <p>Chọn bè có giai điệu hát. Đàn đã tự chọn bè có khả năng cao nhất (đánh dấu ★). Nếu chưa đúng, bấm <b>▶ Nghe</b> để nghe thử từng bè.</p>
+    <div class="tracks" id="trackList"></div>
+    <p id="importMsg"></p>
+    <div class="row">
+      <button id="importCancel">Hủy</button>
+      <button class="primary" id="importSave">Lưu bài</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -528,17 +587,21 @@
     cancelAnimationFrame(raf); raf = 0;
     setTarget(null);
     if (!id || !SONGS[id]) {
-      L = null; stageEl.hidden = true; restartBtn.hidden = true;
+      L = null; stageEl.hidden = true; restartBtn.hidden = true; delBtn.hidden = true;
       appEl.classList.remove("learning"); songSel.value = "";
       return;
     }
     const song = SONGS[id];
-    const notes = parseSeq(song.seq);
+    const notes = song.notes
+      ? song.notes.map(([m, t, d]) => ({ m, t, d, hit: false, hitAt: 0 }))
+      : parseSeq(song.seq);
+    delBtn.hidden = !id.startsWith("my-"); resetDel();
     // Đưa bàn phím về đúng tầm của bài
     const lo = Math.min(...notes.map(n => n.m)), hi = Math.max(...notes.map(n => n.m));
     state.octave = Math.floor(lo / 12) - 1;
-    const need = Math.ceil((hi - 12 * (state.octave + 1)) / 12) || 1;
+    const need = Math.min(3, Math.ceil((hi - 12 * (state.octave + 1)) / 12) || 1);
     if (state.span < need) { state.span = need; document.getElementById("range").value = String(need); }
+    while (state.octave + state.span > 8) state.octave--;
     build();
     L = { id, song, notes, idx: 0, pos: -LEAD_IN, wrong: 0, done: false };
     songSel.value = id;
@@ -670,6 +733,205 @@
   restartBtn.onclick = () => startSong(L && L.id);
   document.getElementById("again").onclick = () => startSong(L && L.id);
   document.getElementById("freePlay").onclick = () => startSong("");
+
+  // ---------- Bài của bạn: nạp từ tệp MIDI, lưu trên máy ----------
+  const STORE_KEY = "piano-my-songs";
+  const delBtn = document.getElementById("delSong");
+  function loadMySongs() {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]"); } catch (e) {}
+    return Array.isArray(list) ? list : [];
+  }
+  let mySongs = loadMySongs();
+  function saveMySongs() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify(mySongs)); return true; } catch (e) { return false; }
+  }
+  function refreshSongList() {
+    const grp = document.getElementById("mySongs");
+    grp.innerHTML = "";
+    mySongs.forEach(s => { SONGS[s.id] = s; grp.appendChild(new Option(s.name, s.id)); });
+    grp.hidden = mySongs.length === 0;
+  }
+  refreshSongList();
+
+  let delTimer = 0;
+  function resetDel() { clearTimeout(delTimer); delBtn.textContent = "Xóa bài"; delBtn.dataset.armed = ""; }
+  delBtn.onclick = () => {
+    if (!L) return;
+    if (!delBtn.dataset.armed) {                      // bấm lần 1: hỏi lại ngay trên nút
+      delBtn.textContent = "Bấm lần nữa để xóa"; delBtn.dataset.armed = "1";
+      delTimer = setTimeout(resetDel, 3000); return;
+    }
+    const id = L.id;
+    mySongs = mySongs.filter(s => s.id !== id); delete SONGS[id];
+    saveMySongs(); refreshSongList(); resetDel(); startSong("");
+  };
+
+  // Đọc tệp MIDI (định dạng 0 và 1, kể cả .kar karaoke)
+  function parseMidi(buf) {
+    const v = new DataView(buf); let p = 0;
+    const str = n => { let s = ""; for (let i = 0; i < n; i++) s += String.fromCharCode(v.getUint8(p + i)); return s; };
+    if (str(4) !== "MThd") throw new Error("Đây không phải tệp MIDI.");
+    const hlen = v.getUint32(4); const ntrk = v.getUint16(10); const div = v.getUint16(12);
+    if (div & 0x8000) throw new Error("Tệp MIDI dạng SMPTE chưa được hỗ trợ.");
+    p = 8 + hlen;
+    let bpm = 0; const groups = new Map();
+    const dec = new TextDecoder("utf-8");
+    for (let tr = 0; tr < ntrk && p + 8 <= v.byteLength; tr++) {
+      const id = str(4), len = v.getUint32(p + 4); p += 8;
+      const end = Math.min(p + len, v.byteLength);
+      if (id !== "MTrk") { p = end; continue; }
+      let tick = 0, run = 0, tname = "";
+      const open = new Map();
+      const vlq = () => { let x = 0, b; do { b = v.getUint8(p++); x = (x << 7) | (b & 0x7f); } while (b & 0x80 && p < end); return x; };
+      while (p < end) {
+        tick += vlq();
+        let st = v.getUint8(p);
+        if (st & 0x80) p++; else st = run;
+        if (st === 0xff) {
+          const type = v.getUint8(p++); const l = vlq();
+          if (type === 0x03 && !tname) tname = dec.decode(new Uint8Array(buf, p, l)).replace(/\0/g, "").trim();
+          if (type === 0x51 && !bpm && l === 3) bpm = 60000000 / ((v.getUint8(p) << 16) | (v.getUint8(p + 1) << 8) | v.getUint8(p + 2));
+          p += l; continue;
+        }
+        if (st === 0xf0 || st === 0xf7) { p += vlq(); continue; }
+        run = st;
+        const kind = st & 0xf0, ch = st & 0x0f;
+        if (kind === 0xc0 || kind === 0xd0) { p += 1; continue; }
+        const a = v.getUint8(p), b = v.getUint8(p + 1); p += 2;
+        if (kind !== 0x80 && kind !== 0x90) continue;
+        if (ch === 9) continue;                          // bỏ trống (bộ gõ)
+        const key = tr + ":" + ch;
+        if (!groups.has(key)) groups.set(key, { tr, ch, name: "", notes: [] });
+        const k2 = ch * 128 + a;
+        if (kind === 0x90 && b > 0) {
+          if (open.has(k2)) { const o = open.get(k2); groups.get(key).notes.push({ m: a, t: o / div, d: (tick - o) / div }); }
+          open.set(k2, tick);
+        } else if (open.has(k2)) {
+          const o = open.get(k2); open.delete(k2);
+          groups.get(key).notes.push({ m: a, t: o / div, d: Math.max(0.05, (tick - o) / div) });
+        }
+      }
+      groups.forEach(g => { if (g.tr === tr && !g.name) g.name = tname; });
+      p = end;
+    }
+    const list = [...groups.values()].filter(g => g.notes.length >= 8);
+    if (!list.length) throw new Error("Không tìm thấy giai điệu nào trong tệp này.");
+    return { bpm: bpm || 120, groups: list };
+  }
+
+  // Biến một bè thành bài tập: 1 nốt mỗi lúc, rút ngắn đoạn nghỉ dài, đưa về tầm phím giữa
+  function toLesson(notes) {
+    const src = notes.slice().sort((a, b) => a.t - b.t || b.m - a.m);
+    const out = [];
+    for (const n of src) {
+      const last = out[out.length - 1];
+      if (last && n.t - last.t < 0.06) { if (n.m > last.m) last.m = n.m; continue; }
+      out.push({ m: n.m, t: n.t, d: n.d });
+    }
+    for (let i = 0; i < out.length - 1; i++) out[i].d = Math.max(0.05, Math.min(out[i].d, out[i + 1].t - out[i].t));
+    let shift = out[0].t, prevEnd = 0;
+    for (const n of out) {
+      let t = n.t - shift;
+      if (t - prevEnd > 2) { shift += t - prevEnd - 2; t = n.t - shift; }
+      n.t = t; prevEnd = t + n.d;
+    }
+    const sorted = out.map(n => n.m).sort((a, b) => a - b);
+    const k = Math.round((66 - sorted[sorted.length >> 1]) / 12) * 12;
+    return out.map(n => {
+      let m = n.m + k;
+      while (m < 48) m += 12;
+      while (m > 84) m -= 12;
+      return [m, +n.t.toFixed(3), +n.d.toFixed(3)];
+    });
+  }
+
+  // Chấm điểm bè nào giống giai điệu hát nhất
+  function scoreGroup(g) {
+    const avg = g.notes.reduce((s, n) => s + n.m, 0) / g.notes.length;
+    const starts = new Set(g.notes.map(n => Math.round(n.t * 16)));
+    const mono = starts.size / g.notes.length;            // 1 = mỗi lúc chỉ 1 nốt
+    let s = avg + mono * 30 + Math.min(g.notes.length, 300) / 20;
+    if (/melod|giai|vocal|voice|lead|melo|hát|hat|chính/i.test(g.name)) s += 40;
+    if (avg < 50) s -= 40;
+    return s;
+  }
+
+  const sheet = document.getElementById("importSheet");
+  const trackList = document.getElementById("trackList");
+  const importMsg = document.getElementById("importMsg");
+  let pending = null, previewTimers = [];
+
+  function stopPreview() {
+    previewTimers.forEach(clearTimeout); previewTimers = [];
+    voices.forEach(v => killVoice(v, 0.05));
+  }
+  function preview(g, bpm) {
+    stopPreview(); initAudio();
+    const notes = toLesson(g.notes).slice(0, 24);
+    const spb = 60 / Math.min(160, Math.max(50, bpm));
+    notes.forEach(([m, t, d]) => {
+      if (t * spb > 12) return;                          // chỉ nghe thử khoảng 12 giây đầu
+      previewTimers.push(setTimeout(() => noteOn(m, 0.8), t * spb * 1000));
+      previewTimers.push(setTimeout(() => killVoice(voices.get(m), 0.08), (t + Math.max(d, 0.2)) * spb * 1000));
+    });
+  }
+
+  document.getElementById("midiFile").addEventListener("change", async e => {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = "";
+    if (!file) return;
+    initAudio(); hideStart();
+    sheet.hidden = false; trackList.innerHTML = ""; importMsg.className = ""; importMsg.textContent = "Đang đọc tệp…";
+    document.getElementById("songTitle").value = file.name.replace(/\.(mid|midi|kar)$/i, "").replace(/[_-]+/g, " ").trim();
+    try {
+      const midi = parseMidi(await file.arrayBuffer());
+      midi.groups.forEach(g => g.score = scoreGroup(g));
+      const best = midi.groups.reduce((a, b) => (b.score > a.score ? b : a));
+      pending = midi;
+      midi.groups.forEach((g, i) => {
+        const row = document.createElement("label"); row.className = "track";
+        const radio = document.createElement("input"); radio.type = "radio"; radio.name = "trk"; radio.value = i;
+        radio.checked = g === best;
+        const info = document.createElement("div"); info.className = "tinfo";
+        const nm = document.createElement("div"); nm.className = "tname";
+        nm.textContent = (g === best ? "★ " : "") + (g.name || `Bè ${i + 1}`);
+        if (g === best) nm.classList.add("best");
+        const meta = document.createElement("div"); meta.className = "tmeta";
+        meta.textContent = `${g.notes.length} nốt · kênh ${g.ch + 1}`;
+        info.append(nm, meta);
+        const play = document.createElement("button"); play.type = "button"; play.textContent = "▶ Nghe";
+        play.onclick = ev => { ev.preventDefault(); radio.checked = true; preview(g, midi.bpm); };
+        row.append(radio, info, play);
+        trackList.appendChild(row);
+      });
+      importMsg.textContent = "";
+    } catch (err) {
+      pending = null;
+      importMsg.className = "err";
+      importMsg.textContent = (err && err.message && /[À-ỹ]/.test(err.message) ? err.message : "Không đọc được tệp này.") +
+        " Hãy chọn tệp có đuôi .mid, .midi hoặc .kar.";
+    }
+  });
+
+  function closeSheet() { stopPreview(); sheet.hidden = true; pending = null; }
+  document.getElementById("importCancel").onclick = closeSheet;
+  document.getElementById("importSave").onclick = () => {
+    if (!pending) { closeSheet(); return; }
+    const sel = trackList.querySelector("input:checked");
+    const g = pending.groups[sel ? +sel.value : 0];
+    const name = document.getElementById("songTitle").value.trim() || "Bài của tôi";
+    const song = {
+      id: "my-" + Date.now(), name,
+      tempo: Math.round(Math.min(130, Math.max(60, pending.bpm))),
+      notes: toLesson(g.notes)
+    };
+    mySongs.push(song);
+    const ok = saveMySongs();
+    refreshSongList(); closeSheet();
+    startSong(song.id);
+    if (!ok) document.getElementById("songName").textContent = name + " (chưa lưu được trên máy này, sẽ mất khi tải lại trang)";
+  };
 
   // Khi đổi quãng / số phím / tên nốt thì gắn lại phím gợi ý
   const rebuild = build;
