@@ -1,7 +1,13 @@
 // Lưu đàn vào bộ nhớ máy để chơi được khi không có mạng.
 // Khi sửa index.html, tăng số phiên bản để máy người dùng tải bản mới.
-const CACHE = "piano-v5";
+const CACHE = "piano-v6";
+const SAMPLES = [];
+for (let o = 0; o <= 8; o++) for (const [n, pc] of [["C", 0], ["Ds", 3], ["Fs", 6], ["A", 9]]) {
+  const m = 12 * (o + 1) + pc;
+  if (m >= 21 && m <= 108) SAMPLES.push("./samples/" + n + o + ".mp3");
+}
 const FILES = [
+  ...SAMPLES,
   "./",
   "./index.html",
   "./manifest.webmanifest",

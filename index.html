@@ -227,7 +227,7 @@
 
 <div class="app">
   <div class="bar">
-    <div class="brand">Piano <small>chạm để chơi</small></div>
+    <div class="brand">Piano <small>chạm để chơi</small> <small id="soundStatus"></small></div>
 
     <div class="group">
       <label class="label" for="song">Bài tập</label>
@@ -302,7 +302,7 @@
     <div class="keys" id="keys"></div>
     <div class="start" id="start"><button id="startBtn">Bắt đầu chơi</button></div>
   </div>
-  <div class="hint">Mẹo: dùng nhiều ngón cùng lúc, vuốt ngang để lướt phím. Trên máy tính: gõ theo chữ in trên phím đàn (tắt bộ gõ tiếng Việt), giữ phím cách để ngân.</div>
+  <div class="hint">Mẹo: dùng nhiều ngón cùng lúc, vuốt ngang để lướt phím. Trên máy tính: gõ theo chữ in trên phím đàn (tắt bộ gõ tiếng Việt), giữ phím cách để ngân. Tiếng đàn: Salamander Grand Piano của Alexander Holm (CC-BY 3.0).</div>
 </div>
 
 <div class="sheet" id="importSheet" hidden role="dialog" aria-modal="true" aria-labelledby="importTitle">
@@ -343,7 +343,7 @@
     comp.threshold.value = -14; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
     master = ctx.createGain(); master.gain.value = volume();
     dry = ctx.createGain(); dry.gain.value = 1;
-    wet = ctx.createGain(); wet.gain.value = 0.22;
+    wet = ctx.createGain(); wet.gain.value = 0.14;
     reverb = ctx.createConvolver(); reverb.buffer = makeImpulse(2.2);
     dry.connect(comp); wet.connect(reverb); reverb.connect(comp);
     comp.connect(master); master.connect(ctx.destination);
@@ -355,6 +355,7 @@
     // Mở khoá âm thanh trên iOS bằng một buffer im lặng
     const s = ctx.createBufferSource(); s.buffer = ctx.createBuffer(1, 1, 22050); s.connect(ctx.destination); s.start(0);
     if (ctx.state !== "running") ctx.resume();
+    decodeSamples();
   }
 
   function makeImpulse(sec) {
@@ -369,12 +370,84 @@
 
   function volume() { return (document.getElementById("vol").value / 100) * 0.9; }
 
+  // ---------- Tiếng piano thật (Salamander Grand Piano, Yamaha C5) ----------
+  // 30 mẫu thu âm, cách nhau 3 nửa cung; nốt ở giữa được kéo cao độ từ mẫu gần nhất.
+  const SAMPLE_LIST = [];
+  for (let o = 0; o <= 8; o++) [["C", 0], ["Ds", 3], ["Fs", 6], ["A", 9]].forEach(([n, pc]) => {
+    const m = 12 * (o + 1) + pc;
+    if (m >= 21 && m <= 108) SAMPLE_LIST.push([n + o, m]);
+  });
+  const samples = new Map();                     // midi -> AudioBuffer
+  const statusEl = document.getElementById("soundStatus");
+  let sampleFails = 0;
+  // Tải sẵn dữ liệu ngay khi mở trang (giải mã sau khi có âm thanh), nốt giữa trước
+  const rawSamples = SAMPLE_LIST.slice().sort((a, b) => Math.abs(a[1] - 62) - Math.abs(b[1] - 62))
+    .map(([name, m]) => ({ m, data: fetch("samples/" + name + ".mp3").then(r => { if (!r.ok) throw 0; return r.arrayBuffer(); }) }));
+  function showSoundStatus() {
+    if (!statusEl) return;
+    const total = SAMPLE_LIST.length, have = samples.size;
+    if (have === total) { statusEl.textContent = ""; return; }
+    statusEl.textContent = have + sampleFails === total
+      ? (have ? "Thiếu một số tiếng đàn thật" : "Đang dùng tiếng tổng hợp")
+      : `Đang tải tiếng đàn ${have}/${total}`;
+  }
+  function decodeSamples() {
+    rawSamples.forEach(({ m, data }) => {
+      data
+        .then(b => new Promise((res, rej) => ctx.decodeAudioData(b, res, rej)))
+        .then(buf => { samples.set(m, buf); })
+        .catch(() => { sampleFails++; })
+        .finally(showSoundStatus);
+    });
+    showSoundStatus();
+  }
+  function pickSample(midi) {
+    let best = null, dist = 99;
+    samples.forEach((buf, m) => { const d = Math.abs(m - midi); if (d < dist) { dist = d; best = [m, buf]; } });
+    return dist <= 4 ? best : null;
+  }
+  function sampleOn(midi, vel, [sm, buf]) {
+    const t = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const rate = Math.pow(2, (midi - sm) / 12);
+    src.playbackRate.value = rate;
+    // Bấm nhẹ: tiếng nhỏ và tối hơn; bấm mạnh: to và sáng
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.Q.value = 0.5;
+    lp.frequency.value = 1800 + 16000 * vel * vel;
+    const g = ctx.createGain();
+    const amp = 0.55 * (0.2 + 0.8 * vel * vel);
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(amp, t + 0.002);
+    src.connect(lp); lp.connect(g);
+    let tail = g;
+    if (ctx.createStereoPanner) {
+      const pan = ctx.createStereoPanner();
+      pan.pan.value = Math.max(-0.5, Math.min(0.5, (midi - 64) / 48));
+      g.connect(pan); tail = pan;
+    }
+    tail.connect(dry); tail.connect(wet);
+    src.start(t);
+    const v = { midi, out: g, oscs: [src], dead: false };
+    voices.set(midi, v);
+    v.timer = setTimeout(() => killVoice(v, 0.05), (buf.duration / rate + 0.3) * 1000);
+  }
+  // Bộ giảm âm: nốt trầm tắt chậm hơn; nốt rất cao (từ Mi 6) không có giảm âm nên vẫn ngân
+  function damperTau(midi) {
+    if (midi >= 88) return 0.8;
+    return 0.06 + 0.16 * Math.max(0, (72 - midi) / 51);
+  }
+
   const PARTIALS = [[1, 1], [2, 0.55], [3, 0.28], [4, 0.16], [5, 0.09], [6, 0.05], [8, 0.025]];
 
   function noteOn(midi, vel = 0.9) {
     if (!ctx) return;
     if (voices.has(midi)) killVoice(voices.get(midi), 0.02);
     if (voices.size > 40) killVoice(voices.values().next().value, 0.02);
+
+    const smp = pickSample(midi);
+    if (smp) { sampleOn(midi, vel, smp); return; }
 
     const t = ctx.currentTime;
     const f = 440 * Math.pow(2, (midi - 69) / 12);
@@ -439,7 +512,7 @@
 
   function noteOff(midi) {
     if (state.sustain) return;
-    killVoice(voices.get(midi), 0.09);
+    killVoice(voices.get(midi), damperTau(midi));
   }
 
   // ---------- Bàn phím ----------
@@ -489,10 +562,10 @@
     return el;
   }
 
-  function press(m) {
+  function press(m, vel = 0.85) {
     held.add(m);
     const el = keyEls.get(m); if (el) el.classList.add("down");
-    noteOn(m);
+    noteOn(m, vel);
     lessonPress(m);
   }
   function release(m) {
@@ -508,11 +581,19 @@
     const k = el && el.closest && el.closest("[data-midi]");
     return k && keysEl.contains(k) ? +k.dataset.midi : null;
   }
+  // Lực bấm: bút Apple Pencil dùng lực ấn thật; ngón tay thì bấm sâu vào phím (gần mép dưới) sẽ mạnh hơn
+  function velAt(e, m) {
+    if (e.pointerType === "pen" && e.pressure > 0) return Math.min(1, 0.3 + 0.7 * e.pressure);
+    const el = keyEls.get(m); if (!el) return 0.85;
+    const r = el.getBoundingClientRect();
+    const f = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+    return 0.68 + 0.32 * f;
+  }
   keysEl.addEventListener("pointerdown", e => {
     e.preventDefault(); initAudio();
     const m = midiAt(e.clientX, e.clientY);
     pointers.set(e.pointerId, m);
-    if (m != null) press(m);
+    if (m != null) press(m, velAt(e, m));
   });
   window.addEventListener("pointermove", e => {
     if (!pointers.has(e.pointerId)) return;
@@ -520,7 +601,7 @@
     if (m === prev) return;
     if (prev != null && countPointersOn(prev) === 1) release(prev);
     pointers.set(e.pointerId, m);
-    if (m != null) press(m);
+    if (m != null) press(m, velAt(e, m));
   });
   function endPointer(e) {
     if (!pointers.has(e.pointerId)) return;
